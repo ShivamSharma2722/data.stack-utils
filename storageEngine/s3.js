@@ -38,6 +38,12 @@ function withV2ErrorFields(err) {
     return err;
 }
 
+// Never log credentials: keep only the last 4 characters of the access key id.
+function maskKey(key) {
+    if (!key) return key;
+    return key.length > 4 ? `****${key.slice(-4)}` : '****';
+}
+
 
 let e = {};
 
@@ -46,8 +52,8 @@ e.uploadFile = async (data) => {
     try {
         logger.debug(`Uploading file to S3 Bucket : ${data.file.metadata.fileName}`);
         logger.debug(JSON.stringify({
-            accessKeyId: data.accessKeyId,
-            secretAccessKey: data.secretAccessKey,
+            accessKeyId: maskKey(data.accessKeyId),
+            secretAccessKey: data.secretAccessKey ? '****' : undefined,
             region: data.region,
             bucket: data.bucket
         }));
@@ -86,8 +92,8 @@ e.downloadFileBuffer = async (data) => {
     try {
         logger.debug(`Downloading File from S3 :: ${data.fileName}`);
         logger.trace(JSON.stringify({
-            accessKeyId: data.accessKeyId,
-            secretAccessKey: data.secretAccessKey,
+            accessKeyId: maskKey(data.accessKeyId),
+            secretAccessKey: data.secretAccessKey ? '****' : undefined,
             region: data.region,
             bucket: data.bucket
         }));
@@ -135,8 +141,8 @@ e.deleteFile = async (data) => {
     try {
         logger.debug(`Deleting File from S3 :: ${data.fileName}`);
         logger.trace(JSON.stringify({
-            accessKeyId: data.accessKeyId,
-            secretAccessKey: data.secretAccessKey,
+            accessKeyId: maskKey(data.accessKeyId),
+            secretAccessKey: data.secretAccessKey ? '****' : undefined,
             region: data.region,
             bucket: data.bucket
         }));
