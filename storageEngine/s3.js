@@ -18,8 +18,13 @@ let logger = log4js.getLogger(loggerName);
 
 // One client per call with the caller's credentials (v2 mutated the global AWS.config instead).
 // Without explicit keys the SDK's default credential chain is used, as v2 did.
+// v2 compatibility: no region -> AWS_REGION / AWS_DEFAULT_REGION / us-east-1 (v3 throws "Region is missing"),
+// and follow S3 region redirects for buckets in another region (v2 did this automatically).
 function getClient(data) {
-    const config = { region: data.region };
+    const config = {
+        region: data.region || process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1',
+        followRegionRedirects: true
+    };
     if (data.accessKeyId && data.secretAccessKey) {
         config.credentials = {
             accessKeyId: data.accessKeyId,
