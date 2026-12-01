@@ -1,4 +1,5 @@
-const AWS = require('aws-sdk');
+const { S3Client, GetObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
+const { Upload } = require('@aws-sdk/lib-storage');
 const fs = require("fs");
 const log4js = require('log4js');
 
@@ -15,6 +16,29 @@ const loggerName = process.env.HOSTNAME ? `[${process.env.DATA_STACK_NAMESPACE}]
 let logger = log4js.getLogger(loggerName);
 
 
+// One client per call with the caller's credentials (v2 mutated the global AWS.config instead).
+// Without explicit keys the SDK's default credential chain is used, as v2 did.
+function getClient(data) {
+    const config = { region: data.region };
+    if (data.accessKeyId && data.secretAccessKey) {
+        config.credentials = {
+            accessKeyId: data.accessKeyId,
+            secretAccessKey: data.secretAccessKey
+        };
+    }
+    return new S3Client(config);
+}
+
+// v2 errors carried err.code / err.statusCode; v3 has err.name / err.$metadata.httpStatusCode. Keep the v2 fields.
+function withV2ErrorFields(err) {
+    if (err && err.$metadata) {
+        if (err.code === undefined) err.code = err.name;
+        if (err.statusCode === undefined) err.statusCode = err.$metadata.httpStatusCode;
+    }
+    return err;
+}
+
+
 let e = {};
 
 
@@ -28,13 +52,7 @@ e.uploadFile = async (data) => {
             bucket: data.bucket
         }));
 
-        AWS.config.update({
-            accessKeyId: data.accessKeyId,
-            secretAccessKey: data.secretAccessKey,
-            region: data.region
-        });
-
-        let s3 = new AWS.S3();
+        let s3 = getClient(data);
 
         let uploadParams = {
             Bucket: data.bucket,
@@ -54,7 +72,8 @@ e.uploadFile = async (data) => {
 
         uploadParams.Body = stream;
 
-        let uploadedFile = await s3.upload(uploadParams).promise();
+        // lib-storage Upload = v2 s3.upload(): streams of unknown length, multipart above 5MB
+        let uploadedFile = await new Upload({ client: s3, params: uploadParams }).done();
 
         logger.info(`Upload Success :: ${JSON.stringify(uploadedFile.Location)}`);
     } catch (err) {
@@ -73,20 +92,21 @@ e.downloadFileBuffer = async (data) => {
             bucket: data.bucket
         }));
 
-        AWS.config.update({
-            accessKeyId: data.accessKeyId,
-            secretAccessKey: data.secretAccessKey,
-            region: data.region
-        });
-
-        let s3 = new AWS.S3();
+        let s3 = getClient(data);
 
         let readParams = {
             Bucket: data.bucket,
             Key: data.fileName
         };
 
-        let readStream = s3.getObject(readParams).createReadStream();
+        let response;
+        try {
+            response = await s3.send(new GetObjectCommand(readParams));
+        } catch (err) {
+            logger.error(`Error downloading file from S3 :: ${data.fileName} :: ${err.message}`);
+            throw withV2ErrorFields(err);
+        }
+        let readStream = response.Body;
 
         return new Promise((resolve, reject) => {
             let chunks = [];
@@ -100,10 +120,11 @@ e.downloadFileBuffer = async (data) => {
             });
             readStream.on('error', (err) => {
                 logger.error(`Error downloading file from S3 :: ${data.fileName} :: ${err.message}`);
-                reject(err);
+                reject(withV2ErrorFields(err));
             })
         });
     } catch (err) {
+        if (err && err.$metadata) throw err; // S3 error response: reject with it unchanged, as v2's stream did
         logger.error(`Error downloading file as buffer from S3 :: ${data.fileName} :: ${err.message}`);
         throw new Error(err);
     }
@@ -120,20 +141,14 @@ e.deleteFile = async (data) => {
             bucket: data.bucket
         }));
 
-        AWS.config.update({
-            accessKeyId: data.accessKeyId,
-            secretAccessKey: data.secretAccessKey,
-            region: data.region
-        });
-
-        let s3 = new AWS.S3();
+        let s3 = getClient(data);
 
         let deleteParams = {
             Bucket: data.bucket,
             Key: data.fileName
         };
 
-        await s3.deleteObject(deleteParams).promise();
+        await s3.send(new DeleteObjectCommand(deleteParams));
         logger.info(`File deleted in S3`);
 
     } catch (err) {
