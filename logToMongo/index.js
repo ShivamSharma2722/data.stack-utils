@@ -13,7 +13,8 @@ function logToMongo(name) {
                 next();
                 return;
             }
-            mongoDB.insert({
+            // insertOne exists on MongoDB driver 4.x and 7.x; insert was removed in driver 5.
+            mongoDB.insertOne({
                 name: name,
                 url: req.originalUrl,
                 method: req.method,
@@ -24,7 +25,7 @@ function logToMongo(name) {
                 source: req.connection.remoteAddress,
                 completionTime: diff,
                 _metadata: { 'deleted': false }
-            });
+            }).catch(() => { /* logging must never break the request */ });
         });
         next();
     };

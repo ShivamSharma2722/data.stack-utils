@@ -46,33 +46,34 @@ function getDiff(a, b, oldData, newData) {
     }
 }
 
+// Works on Mongoose 6 (hook gets next, req) and Mongoose 9 (no next; hook gets req and may return a promise).
 e.getAuditPreSaveHook = (collectionName)=> {
-    return function(next, req){
-        if(req){
-            let data = {};
-            data.user = null
-            data.txnId = null
-            if (req && req.headers ) {
-							data.txnId = req.headers.TxnId || req.headers.txnId;
-							data.user = req.headers.User || req.headers.user;
-						}
-            data.timestamp = new Date();
-            data.data = {};
-            if(this._id){
-                mongoose.connection.db.collection(collectionName).findOne({_id: this._id})
-                .then(doc => {
+    return function(arg0, arg1){
+        const next = typeof arg0 === 'function' ? arg0 : null;
+        const req = next ? arg1 : arg0;
+        const run = async () => {
+            if(req){
+                let data = {};
+                data.user = null
+                data.txnId = null
+                if (req && req.headers ) {
+                    data.txnId = req.headers.TxnId || req.headers.txnId;
+                    data.user = req.headers.User || req.headers.user;
+                }
+                data.timestamp = new Date();
+                data.data = {};
+                if(this._id){
+                    const doc = await mongoose.connection.db.collection(collectionName).findOne({_id: this._id});
                     data.data.old = doc ? doc : null;
-                    this._auditData = data;
-                    next();
-                });
-            }else{
+                }
                 this._auditData = data;
-                next();
             }
+        };
+        if (next) {
+            run().then(() => next(), err => next(err));
+            return;
         }
-        else{
-            next();
-        }
+        return run();
     };
 };
 
@@ -100,16 +101,20 @@ e.getAuditPostSaveHook = (collectionName,client,queueName)=>{
     };
 };
 
+// Mongoose 6: register with schema.pre('remove', ...); the hook gets (next, req).
+// Mongoose 9: register with schema.pre('deleteOne', { document: true, query: false }, ...); the hook gets (doc, req).
 e.getAuditPreRemoveHook = ()=>{
-    return function(next, req){
+    return function(arg0, arg1){
+        const next = typeof arg0 === 'function' ? arg0 : null;
+        const req = arg1;
         if(req){
             let data = {};
             data.user = null
             data.txnId = null
             if (req && req.headers ) {
-							data.txnId = req.headers.TxnId || req.headers.txnId;
-							data.user = req.headers.User || req.headers.user;
-						}
+                data.txnId = req.headers.TxnId || req.headers.txnId;
+                data.user = req.headers.User || req.headers.user;
+            }
             data.timestamp = new Date();
             data.data = {};
             data._metadata = {};
@@ -122,7 +127,7 @@ e.getAuditPreRemoveHook = ()=>{
             data._metadata.deleted = false;
             this._auditData = data;
         }
-        next();
+        if (next) next();
     };
 };
 
