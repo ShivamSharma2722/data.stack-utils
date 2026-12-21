@@ -14,6 +14,13 @@ function isEqual(a, b) {
     return (_.isEqual(a, b));
 }
 
+// bson 4 (Mongoose 6) ObjectIds had no own keys, so getDiff always skipped them. bson 7 (Mongoose 9)
+// ObjectIds keep their bytes in own keys, and doc.toJSON() returns the document's own ObjectId
+// instances, so walking into them would delete those keys from the live document. Skip them as before.
+function isObjectId(a) {
+    return a != null && typeof a == 'object' && a._bsontype === 'ObjectId';
+}
+
 function getDiff(a, b, oldData, newData) {
     if (a === null || b === null) {
         Object.assign(oldData, a);
@@ -29,6 +36,8 @@ function getDiff(a, b, oldData, newData) {
                     oldData[_ka] = a[_ka];
                     newData[_ka] = b[_ka];
                 }
+                delete b[_ka];
+            } else if (isObjectId(a[_ka]) || isObjectId(b[_ka])) {
                 delete b[_ka];
             } else {
                 oldData[_ka] = {};
